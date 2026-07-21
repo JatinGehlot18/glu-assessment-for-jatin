@@ -1,0 +1,43 @@
+{
+  "name": "playwright-auth-state-manager",
+  "version": "0.1.0",
+  "description": "Reusable, encrypted, isolated authentication-state manager for Playwright and browser-based agents.",
+  "type": "module",
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "engines": {
+    "node": ">=18"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc --noEmit",
+    "test": "playwright test",
+    "test:unit": "playwright test tests/unit",
+    "test:integration": "playwright test tests/integration"
+  },
+  "files": [
+    "dist"
+  ],
+  "keywords": [
+    "playwright",
+    "authentication",
+    "session",
+    "storageState",
+    "e2e",
+    "testing"
+  ],
+  "license": "MIT",
+  "peerDependencies": {
+    "@playwright/test": ">=1.40.0"
+  },
+  "dependencies": {
+    "proper-lockfile": "^4.1.2",
+    "zod": "^3.23.8"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.47.0",
+    "@types/node": "^20.14.0",
+    "@types/proper-lockfile": "^4.1.4",
+    "typescript": "^5.5.4"
+  }
+}

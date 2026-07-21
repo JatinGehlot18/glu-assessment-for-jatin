@@ -1,0 +1,20 @@
+node_modules/
+dist/
+
+# Auth state artifacts — never commit encrypted sessions, locks, or quarantined corrupt files
+.auth/
+*.session.json
+*.session.json.lock
+*.corrupted-*
+
+# Playwright artifacts (traces/videos/screenshots may contain sensitive data)
+playwright-report/
+test-results/
+blob-report/
+
+# Secrets
+.env
+.env.*
+!.env.example
+
+.DS_Store

@@ -6,6 +6,7 @@ const envelopeSchema = z.object({
   version: z.number(),
   userKeyHash: z.string().min(1),
   environment: z.string().min(1),
+  tenantId: z.string().min(1),
   createdAt: z.string().datetime(),
   expiresAt: z.string().datetime(),
   iv: z.string().min(1),

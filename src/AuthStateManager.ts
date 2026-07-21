@@ -19,6 +19,7 @@ const DEFAULT_TTL_MS = 12 * 60 * 60 * 1000;
 const DEFAULT_LOCK_TIMEOUT_MS = 30_000;
 const DEFAULT_STORAGE_DIR = '.auth';
 const DEFAULT_ENCRYPTION_KEY_ENV_VAR = 'AUTH_STATE_ENCRYPTION_KEY';
+const DEFAULT_TENANT_ID = 'default';
 
 function defaultHashUserId(userId: string): string {
   return createHash('sha256').update(userId).digest('hex');
@@ -26,8 +27,8 @@ function defaultHashUserId(userId: string): string {
 
 /**
  * Manages Playwright authentication state: encrypts and reuses sessions across runs,
- * isolates them per user + environment, and safely re-authenticates exactly once when a
- * session is missing, expired, or corrupted. See README for design and security notes.
+ * isolates them per user + tenant + environment, and safely re-authenticates exactly once
+ * when a session is missing, expired, or corrupted. See README for design and security notes.
  */
 export class AuthStateManager {
   private readonly store: FileStateStore;
@@ -52,21 +53,26 @@ export class AuthStateManager {
   }
 
   /**
-   * Returns a Playwright `BrowserContext` authenticated as `userId`. Reuses a valid stored
-   * session if one exists; otherwise performs exactly one login and persists the result.
-   * Safe under concurrent calls for the same user: only one caller performs the login,
-   * others wait and reuse its result.
+   * Returns a Playwright `BrowserContext` authenticated as `userId` (optionally scoped to
+   * `tenantId`). Reuses a valid stored session if one exists; otherwise performs exactly
+   * one login and persists the result. Safe under concurrent calls for the same
+   * user+tenant: only one caller performs the login, others wait and reuse its result.
    */
   async ensureAuthenticated(params: EnsureAuthenticatedParams): Promise<EnsureAuthenticatedResult> {
+    const tenantId = params.tenantId ?? DEFAULT_TENANT_ID;
     const userKeyHash = this.hashUserId(params.userId);
-    const path = this.store.resolvePath(this.environment, userKeyHash);
+    const path = this.store.resolvePath(this.environment, tenantId, userKeyHash);
 
     return withSessionLock(path, this.lockTimeoutMs, async () => {
       const key = loadEncryptionKey(this.encryptionKeyEnvVar);
 
-      const existingState = await this.tryLoadValidState(path, key, userKeyHash);
+      const existingState = await this.tryLoadValidState(path, key, userKeyHash, tenantId);
       if (existingState) {
-        this.logger.info('Reusing existing session', { userKeyHash, environment: this.environment });
+        this.logger.info('Reusing existing session', {
+          userKeyHash,
+          tenantId,
+          environment: this.environment,
+        });
         const context = await params.browser.newContext({
           ...params.contextOptions,
           storageState: existingState as never,
@@ -76,6 +82,7 @@ export class AuthStateManager {
 
       this.logger.info('No valid session found; performing single re-authentication attempt', {
         userKeyHash,
+        tenantId,
         environment: this.environment,
       });
 
@@ -87,31 +94,31 @@ export class AuthStateManager {
       } catch (err) {
         await context.close().catch(() => {});
         throw new AuthenticationFailedError(
-          `login() failed for session ${userKeyHash} in environment "${this.environment}". ` +
-            'No session was persisted; this manager does not retry automatically.',
+          `login() failed for session ${userKeyHash} (tenant "${tenantId}") in environment ` +
+            `"${this.environment}". No session was persisted; this manager does not retry automatically.`,
           err,
         );
       }
 
       const storageState = await context.storageState();
-      await this.persist(path, key, userKeyHash, storageState);
+      await this.persist(path, key, userKeyHash, tenantId, storageState);
 
       return { context, reauthenticated: true };
     });
   }
 
   /** Force-deletes a stored session (e.g. for explicit logout or test cleanup). */
-  async invalidate(userId: string): Promise<void> {
+  async invalidate(userId: string, tenantId: string = DEFAULT_TENANT_ID): Promise<void> {
     const userKeyHash = this.hashUserId(userId);
-    const path = this.store.resolvePath(this.environment, userKeyHash);
+    const path = this.store.resolvePath(this.environment, tenantId, userKeyHash);
     await withSessionLock(path, this.lockTimeoutMs, () => this.store.delete(path));
   }
 
   /** Returns non-sensitive metadata about a stored session, or `null` if none exists /
    * it's unreadable. Never decrypts or returns cookies/tokens. */
-  async getSessionMetadata(userId: string): Promise<SessionMetadata | null> {
+  async getSessionMetadata(userId: string, tenantId: string = DEFAULT_TENANT_ID): Promise<SessionMetadata | null> {
     const userKeyHash = this.hashUserId(userId);
-    const path = this.store.resolvePath(this.environment, userKeyHash);
+    const path = this.store.resolvePath(this.environment, tenantId, userKeyHash);
 
     let raw: unknown;
     try {
@@ -126,6 +133,7 @@ export class AuthStateManager {
       return {
         userKeyHash: envelope.userKeyHash,
         environment: envelope.environment,
+        tenantId: envelope.tenantId,
         createdAt: envelope.createdAt,
         expiresAt: envelope.expiresAt,
       };
@@ -141,10 +149,12 @@ export class AuthStateManager {
     path: string,
     key: Buffer,
     userKeyHash: string,
+    tenantId: string,
   ): Promise<{ cookies: unknown[]; origins: unknown[] } | null> {
     const quarantine = async (reason: string) => {
       this.logger.warn(`${reason}; quarantining session and re-authenticating`, {
         userKeyHash,
+        tenantId,
         environment: this.environment,
       });
       await this.store.quarantine(path);
@@ -173,6 +183,7 @@ export class AuthStateManager {
     if (isExpired(envelope)) {
       this.logger.info('Session expired; re-authenticating', {
         userKeyHash,
+        tenantId,
         environment: this.environment,
         expiresAt: envelope.expiresAt,
       });
@@ -208,6 +219,7 @@ export class AuthStateManager {
     path: string,
     key: Buffer,
     userKeyHash: string,
+    tenantId: string,
     storageState: unknown,
   ): Promise<void> {
     const payload = encrypt(JSON.stringify(storageState), key);
@@ -216,6 +228,7 @@ export class AuthStateManager {
       version: ENVELOPE_VERSION,
       userKeyHash,
       environment: this.environment,
+      tenantId,
       createdAt: now.toISOString(),
       expiresAt: new Date(now.getTime() + this.ttlMs).toISOString(),
       ...payload,

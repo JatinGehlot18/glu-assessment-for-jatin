@@ -7,6 +7,7 @@ function validEnvelope() {
     version: 1,
     userKeyHash: 'abc123',
     environment: 'test',
+    tenantId: 'default',
     createdAt: new Date().toISOString(),
     expiresAt: new Date(Date.now() + 60_000).toISOString(),
     iv: 'aXY=',

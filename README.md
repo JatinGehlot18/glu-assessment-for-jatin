@@ -86,11 +86,15 @@ ensureAuthenticated(userId, login)
        │    └─ failure → release lock, throw AuthenticationFailedError (no partial state saved)
 ```
 
-**Isolation.** Sessions are stored at `<storageDir>/<environment>/<sha256(userId)>.session.json`.
-Both `environment` (set per `AuthStateManager` instance) and `userId` (per call) namespace
-the file, so different users and different environments never share or overwrite state.
-`userId` is hashed by default so raw identifiers (e.g. emails) never appear in filenames or
-logs; pass `hashUserId` to customize.
+**Isolation.** Sessions are stored at
+`<storageDir>/<environment>/<tenantId>/<sha256(userId)>.session.json`. `environment` (set
+per `AuthStateManager` instance), `tenantId` (per call, defaults to `"default"` for
+single-tenant callers), and `userId` (per call) all namespace the file independently — the
+same `userId` in two different tenants, or the same user+tenant in two different
+environments, are always treated as completely separate sessions. `userId` is hashed by
+default so raw identifiers (e.g. emails) never appear in filenames or logs; pass
+`hashUserId` to customize. `invalidate()` and `getSessionMetadata()` take an optional
+second `tenantId` argument to target the right one.
 
 **Encryption.** Each session is encrypted with AES-256-GCM using a key loaded from
 `AUTH_STATE_ENCRYPTION_KEY` (configurable). GCM is authenticated encryption, so the auth
@@ -136,11 +140,12 @@ new AuthStateManager(options: {
   hashUserId?: (userId: string) => string; // default sha256(userId)
 })
 
-.ensureAuthenticated({ userId, browser, login, contextOptions? })
+.ensureAuthenticated({ userId, tenantId?, browser, login, contextOptions? })
   -> Promise<{ context: BrowserContext; reauthenticated: boolean }>
+  // tenantId defaults to "default"
 
-.invalidate(userId: string) -> Promise<void>       // force-delete a session
-.getSessionMetadata(userId: string) -> Promise<SessionMetadata | null> // no secrets returned
+.invalidate(userId: string, tenantId?: string) -> Promise<void>       // force-delete a session
+.getSessionMetadata(userId: string, tenantId?: string) -> Promise<SessionMetadata | null> // no secrets returned
 ```
 
 ## Testing
@@ -161,7 +166,7 @@ coverage maps directly to the acceptance criteria:
 | Expired session → single re-auth | `tests/integration/expiry.spec.ts` |
 | Missing/corrupted/tampered session → single re-auth | `tests/integration/corruption.spec.ts` |
 | Concurrent callers, same user → exactly one login | `tests/integration/concurrency.spec.ts` |
-| Isolation by user and by environment | `tests/integration/isolation.spec.ts` |
+| Isolation by user, tenant, and environment | `tests/integration/isolation.spec.ts` |
 | Crypto round-trip, redaction, schema validation | `tests/unit/*` |
 
 ## Security limitations

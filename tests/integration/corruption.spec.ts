@@ -7,9 +7,9 @@ import { startMockLoginApp, type MockLoginApp } from '../fixtures/mock-login-app
 import { makeLoginFlow } from '../fixtures/loginFlow.js';
 import { generateTestKey, makeTempStorageDir } from '../fixtures/testEnv.js';
 
-function sessionPathFor(storageDir: string, environment: string, userId: string): string {
+function sessionPathFor(storageDir: string, environment: string, userId: string, tenantId = 'default'): string {
   const userKeyHash = createHash('sha256').update(userId).digest('hex');
-  return join(storageDir, environment, `${userKeyHash}.session.json`);
+  return join(storageDir, environment, tenantId, `${userKeyHash}.session.json`);
 }
 
 test.describe('corrupted session handling', () => {
@@ -53,7 +53,7 @@ test.describe('corrupted session handling', () => {
     expect(app.loginCount()).toBe(2);
     await second.context.close();
 
-    const filesAfter = await readdir(join(storageDir, 'test'));
+    const filesAfter = await readdir(join(storageDir, 'test', 'default'));
     expect(filesAfter.some((f) => f.includes('.corrupted-'))).toBe(true);
   });
 

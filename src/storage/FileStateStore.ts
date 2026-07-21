@@ -7,8 +7,8 @@ import { CorruptedSessionError } from '../errors.js';
 export class FileStateStore {
   constructor(private readonly storageDir: string) {}
 
-  resolvePath(environment: string, userKeyHash: string): string {
-    return join(this.storageDir, environment, `${userKeyHash}.session.json`);
+  resolvePath(environment: string, tenantId: string, userKeyHash: string): string {
+    return join(this.storageDir, environment, tenantId, `${userKeyHash}.session.json`);
   }
 
   /** Returns the parsed-but-unvalidated envelope JSON, or `null` if no session file exists

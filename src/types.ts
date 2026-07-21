@@ -9,6 +9,7 @@ export interface StoredSessionEnvelope extends EncryptedPayload {
   version: number;
   userKeyHash: string;
   environment: string;
+  tenantId: string;
   createdAt: string; // ISO 8601
   expiresAt: string; // ISO 8601
 }
@@ -17,6 +18,7 @@ export interface StoredSessionEnvelope extends EncryptedPayload {
 export interface SessionMetadata {
   userKeyHash: string;
   environment: string;
+  tenantId: string;
   createdAt: string;
   expiresAt: string;
 }
@@ -24,9 +26,14 @@ export interface SessionMetadata {
 export type LoginFn = (args: { context: BrowserContext; page: Page }) => Promise<void>;
 
 export interface EnsureAuthenticatedParams {
-  /** Raw user/tenant identifier, e.g. an email or account id. Hashed before it ever
-   * touches a filename, log line, or error message. */
+  /** Raw user identifier, e.g. an email or account id. Hashed before it ever touches a
+   * filename, log line, or error message. Only unique per `tenantId` — the same `userId`
+   * in two different tenants is treated as two different sessions. */
   userId: string;
+  /** Logical tenant/org identifier. Defaults to `"default"` for single-tenant callers.
+   * Namespaces storage alongside `environment` and `userId` so the same `userId` string
+   * in different tenants never collides. */
+  tenantId?: string;
   browser: Browser;
   login: LoginFn;
   /** Extra Playwright newContext() options merged in when creating the returned context. */
